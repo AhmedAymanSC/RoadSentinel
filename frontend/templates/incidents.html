@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="page-heading">
+    <div>
+        <h2>Incident History</h2>
+        <p>Searchable current-record history saved from completed detections. No locations or historical incidents are fabricated.</p>
+    </div>
+    <span class="badge badge-cyan">Persistent JSON history</span>
+</div>
+
+<section class="panel mb-5">
+    <div class="panel-header">
+        <div class="panel-title"><i data-lucide="list-filter"></i>Incident Filters</div>
+        <span id="incidentCount" class="text-[10px] text-slate-500">{{ incidents|length }} records</span>
+    </div>
+    <div class="panel-body grid grid-cols-1 md:grid-cols-4 gap-3">
+        <input id="incidentSearch" type="search" class="field" placeholder="Search class or filename">
+        <select id="severityFilter" class="field" aria-label="Filter severity">
+            <option value="">All severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+            <option value="unavailable">Unavailable</option>
+        </select>
+        <select id="sourceFilter" class="field" aria-label="Filter source">
+            <option value="">All sources</option>
+            <option value="Image">Image</option>
+            <option value="Video">Video</option>
+            <option value="Demo Preset">Demo preset</option>
+        </select>
+        <button type="button" id="clearFilters" class="btn btn-secondary"><i data-lucide="rotate-ccw"></i>Clear Filters</button>
+    </div>
+</section>
+
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+    <section class="panel xl:col-span-8">
+        <div class="panel-header"><div class="panel-title"><i data-lucide="history"></i>Recorded Incidents</div></div>
+        <div class="panel-body">
+            <div id="incidentList" class="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+                {% if incidents %}
+                    {% for incident in incidents %}
+                    <article class="incident-row rounded-lg border border-slate-800 bg-[#0b1220] p-4"
+                        data-search="{{ (incident.incident_type or '')|lower }} {{ (incident.filename or '')|lower }}"
+                        data-severity="{{ incident.severity or 'unavailable' }}"
+                        data-source="{{ incident.source or '' }}">
+                        <button type="button" class="w-full text-left" onclick='openIncident({{ incident|tojson }})'>
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <p class="text-xs font-bold uppercase text-slate-100">{{ incident.incident_type or "Unknown" }}</p>
+                                    <p class="mt-1 text-[10px] text-slate-500">{{ incident.timestamp }} · {{ incident.source }}{% if incident.filename %} · {{ incident.filename }}{% endif %}</p>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="badge {{ 'badge-red' if incident.severity == 'critical' or incident.severity == 'high' else ('badge-yellow' if incident.severity == 'medium' else 'badge-green') }}">{{ incident.severity }}</span>
+                                    {% if incident.confidence is not none %}<span class="badge badge-cyan">{{ ((incident.confidence or 0) * 100)|round(0)|int }}% confidence</span>{% endif %}
+                                </div>
+                            </div>
+                        </button>
+                    </article>
+                    {% endfor %}
+                {% else %}
+                    <div class="empty-state">No incidents are stored yet. Run an analysis or demo preset to create a real record.</div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <section class="panel xl:col-span-4">
+        <div class="panel-header"><div class="panel-title"><i data-lucide="map-pinned"></i>Geographic Monitoring</div></div>
+        <div class="panel-body">
+            <div class="rounded-lg border border-dashed border-slate-700 bg-[#0b1220] min-h-56 grid place-items-center text-center p-5">
+                <div>
+                    <i data-lucide="map" class="mx-auto mb-3 text-slate-600" style="width:34px;height:34px"></i>
+                    <p class="text-sm font-bold text-slate-300">GPS monitoring unavailable</p>
+                    <p class="mt-2 text-[11px] leading-relaxed text-slate-500">The current detection pipeline does not provide incident coordinates. No map markers are shown.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<dialog id="incidentDialog" class="w-[min(680px,calc(100%-28px))] rounded-xl border border-slate-700 bg-[#111827] p-0 text-slate-100 shadow-2xl">
+    <div class="panel-header">
+        <div class="panel-title"><i data-lucide="clipboard-list"></i>Incident Details</div>
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('incidentDialog').close()" aria-label="Close incident details">Close</button>
+    </div>
+    <div id="incidentDetails" class="panel-body"></div>
+</dialog>
+
+<script>
+function severityClass(severity) {
+    if (severity === 'critical') return 'badge-red';
+    if (severity === 'high') return 'badge-orange';
+    if (severity === 'medium') return 'badge-yellow';
+    if (severity === 'low') return 'badge-green';
+    return 'badge-cyan';
+}
+
+function openIncident(item) {
+    const detections = Array.isArray(item.detections) ? item.detections : [];
+    document.getElementById('incidentDetails').innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            <div class="rounded-lg border border-slate-800 bg-[#0b1220] p-3"><p class="text-[10px] text-slate-500">CLASS</p><p class="mt-1 text-sm font-bold uppercase">${item.incident_type || 'Unknown'}</p></div>
+            <div class="rounded-lg border border-slate-800 bg-[#0b1220] p-3"><p class="text-[10px] text-slate-500">CONFIDENCE</p><p class="mt-1 text-sm font-bold">${item.confidence != null ? Math.round(item.confidence * 100) + '%' : 'Unavailable'}</p></div>
+            <div class="rounded-lg border border-slate-800 bg-[#0b1220] p-3"><p class="text-[10px] text-slate-500">SEVERITY</p><p class="mt-1 text-sm font-bold uppercase">${item.severity || 'Unavailable'}</p></div>
+            <div class="rounded-lg border border-slate-800 bg-[#0b1220] p-3"><p class="text-[10px] text-slate-500">PROCESSING</p><p class="mt-1 text-sm font-bold">${item.duration_ms != null ? item.duration_ms + ' ms' : 'Unavailable'}</p></div>
+        </div>
+        <p class="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Detection Details</p>
+        ${detections.length ? detections.map(d => `
+            <div class="mb-2 rounded-lg border border-slate-800 bg-[#0b1220] p-3">
+                <p class="text-xs font-bold text-slate-100">${d.class || 'Unknown'} · ${d.confidence != null ? Math.round(d.confidence * 100) + '%' : 'Confidence unavailable'}</p>
+                <p class="mt-1 text-[10px] text-slate-500">Bounding box: ${d.bbox ? d.bbox.map(v => Number(v).toFixed ? Number(v).toFixed(1) : v).join(', ') : 'Unavailable'} · Area: ${d.area_ratio != null ? (d.area_ratio * 100).toFixed(1) + '%' : 'Unavailable'}</p>
+            </div>`).join('') : '<div class="empty-state">No detection details available.</div>'}
+        <p class="mt-4 text-[10px] text-slate-500">Telegram: ${item.telegram_status || 'unknown'} · Sheets: ${item.sheets_status || 'unknown'} · ERP/n8n: ${item.n8n_status || 'unknown'}</p>`;
+    document.getElementById('incidentDialog').showModal();
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function applyIncidentFilters() {
+    const query = document.getElementById('incidentSearch').value.trim().toLowerCase();
+    const severity = document.getElementById('severityFilter').value;
+    const source = document.getElementById('sourceFilter').value;
+    let count = 0;
+    document.querySelectorAll('.incident-row').forEach(row => {
+        const visible = (!query || row.dataset.search.includes(query))
+            && (!severity || row.dataset.severity === severity)
+            && (!source || row.dataset.source === source);
+        row.style.display = visible ? '' : 'none';
+        if (visible) count++;
+    });
+    document.getElementById('incidentCount').textContent = `${count} matching records`;
+}
+
+['incidentSearch', 'severityFilter', 'sourceFilter'].forEach(id => document.getElementById(id).addEventListener(id === 'incidentSearch' ? 'input' : 'change', applyIncidentFilters));
+document.getElementById('clearFilters').addEventListener('click', () => {
+    document.getElementById('incidentSearch').value = '';
+    document.getElementById('severityFilter').value = '';
+    document.getElementById('sourceFilter').value = '';
+    applyIncidentFilters();
+});
+</script>
+
+{% endblock %}

@@ -1,121 +1,161 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="mb-6">
-    <h2 class="text-2xl font-bold text-white">Image Inspector</h2>
-    <p class="text-sm text-slate-400 mt-1">Side-by-side visual inspection comparing raw input with YOLOv8 annotated detections, severity assessment, and ERPNext dispatch.</p>
+<div class="page-heading">
+    <div>
+        <h2>Image Analysis</h2>
+        <p>Compare original and annotated frames, confidence, impact ratio, severity, and dispatch outcome.</p>
+    </div>
 </div>
 
-<!-- Upload Action Bar -->
-<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
-    <div class="flex items-center gap-4">
-        <label class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer transition">
-            Choose Image
+<section class="panel mb-5">
+    <div class="panel-header">
+        <div class="panel-title"><i data-lucide="image-up"></i>Image Source</div>
+        <button type="button" onclick="inspectImage()" id="inspectBtn" class="btn btn-primary"><i data-lucide="scan-search"></i>Run Analysis</button>
+    </div>
+    <div class="panel-body">
+        <label for="imageInput" class="dropzone" id="imageDropzone" style="min-height:150px">
             <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="previewImage(event)"/>
+            <div>
+                <span class="dropzone-icon"><i data-lucide="cloud-upload"></i></span>
+                <p class="text-sm font-bold text-slate-200">Drag and drop or choose an image</p>
+                <p id="selectedFileName" class="mt-1 text-[11px] text-slate-500">JPG, PNG, or WEBP</p>
+            </div>
         </label>
-        <span id="selectedFileName" class="text-xs text-slate-400">No file selected (JPG / PNG / WEBP)</span>
     </div>
-    <button onclick="inspectImage()" id="inspectBtn" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
-        ⚡ Run Detection & Agent
-    </button>
+</section>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+    <section class="panel">
+        <div class="panel-header"><div class="panel-title"><i data-lucide="image"></i>Original Input</div></div>
+        <div class="panel-body">
+            <div class="media-frame">
+                <img id="origImg" src="" alt="Original uploaded image" class="hidden"/>
+                <div id="origPlaceholder" class="media-placeholder"><p class="text-xs">No image selected</p></div>
+            </div>
+        </div>
+    </section>
+    <section class="panel">
+        <div class="panel-header"><div class="panel-title"><i data-lucide="scan-line"></i>YOLOv8 Annotation</div><span class="badge badge-cyan">Detection output</span></div>
+        <div class="panel-body">
+            <div class="media-frame">
+                <img id="annotatedImg" src="" alt="Annotated detection output" class="hidden"/>
+                <div id="annotatedPlaceholder" class="media-placeholder"><p class="text-xs">Annotated detections appear here</p></div>
+            </div>
+        </div>
+    </section>
 </div>
 
-<!-- Side-by-Side Comparison -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Original Input Image</p>
-        <div class="bg-slate-950 border border-slate-800 rounded-xl h-72 flex items-center justify-center overflow-hidden">
-            <img id="origImg" src="" class="w-full h-full object-contain hidden"/>
-            <span id="origPlaceholder" class="text-xs text-slate-600">Raw Uploaded Image Preview</span>
+<section id="reportCard" class="panel hidden">
+    <div class="panel-header"><div class="panel-title"><i data-lucide="brain-circuit"></i>Agent Decision Report</div></div>
+    <div class="panel-body">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div class="lg:col-span-3">
+                <p id="repIncident" class="text-lg font-bold text-rose-400 uppercase">Incident: None</p>
+                <p id="repMetrics" class="mt-1 text-[11px] text-slate-500">Confidence: 0% · Impact: 0%</p>
+            </div>
+            <div class="lg:col-span-6 border-x-0 lg:border-x border-slate-800 lg:px-5">
+                <p id="repAction" class="text-sm font-bold text-slate-200">Recommendation: -</p>
+                <p id="repSeverity" class="mt-1 text-[11px] text-amber-300">Severity: -</p>
+            </div>
+            <div id="repBadges" class="lg:col-span-3 space-y-2 hidden">
+                <div class="badge badge-cyan w-full justify-center">Telegram Alert</div>
+                <div class="badge badge-green w-full justify-center">Sheet Logged</div>
+                <div class="badge badge-cyan w-full justify-center">ERPNext Issue</div>
+            </div>
+        </div>
+        <div id="detectionList" class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px] text-slate-500">
+            <div id="integrationTelegram" class="rounded-lg border border-slate-800 px-3 py-2">Telegram: Unavailable</div>
+            <div id="integrationSheets" class="rounded-lg border border-slate-800 px-3 py-2">Sheets: Unavailable</div>
+            <div id="integrationN8n" class="rounded-lg border border-slate-800 px-3 py-2">ERP/n8n: Unavailable</div>
         </div>
     </div>
-
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-        <p class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">YOLOv8 Annotated Output (Bounding Boxes)</p>
-        <div class="bg-slate-950 border border-slate-800 rounded-xl h-72 flex items-center justify-center overflow-hidden">
-            <img id="annotatedImg" src="" class="w-full h-full object-contain hidden"/>
-            <span id="annotatedPlaceholder" class="text-xs text-slate-600">Annotated Detections Will Appear Here</span>
-        </div>
-    </div>
-</div>
-
-<!-- Bottom AI Decision & Dispatch Report -->
-<div id="reportCard" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-6">
-    <h3 class="text-sm font-bold text-white mb-4">AI Agent Decision & Automated Dispatch Report</h3>
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div class="lg:col-span-3">
-            <p id="repIncident" class="text-lg font-bold text-rose-400 uppercase">INCIDENT: NONE</p>
-            <p id="repMetrics" class="text-xs text-slate-400 mt-1">Confidence: 0% | Area: 0%</p>
-        </div>
-        <div class="lg:col-span-6">
-            <p id="repAction" class="text-sm text-white font-medium">Recommendation: -</p>
-            <p id="repSeverity" class="text-xs text-amber-400 mt-1">Severity: -</p>
-        </div>
-        <div id="repBadges" class="lg:col-span-3 space-y-2">
-            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-sky-500/40 text-sky-400 text-xs font-semibold text-center">✓ Telegram Alert Sent</div>
-            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-emerald-500/40 text-emerald-400 text-xs font-semibold text-center">✓ Google Sheet Logged</div>
-            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-indigo-500/40 text-indigo-300 text-xs font-semibold text-center">✓ ERPNext Issue Created</div>
-        </div>
-    </div>
-</div>
+</section>
 
 <script>
 function previewImage(e) {
     const file = e.target.files[0];
     if (!file) return;
-    document.getElementById('selectedFileName').textContent = `Selected File: ${file.name}`;
+    document.getElementById('selectedFileName').textContent = `Selected: ${file.name}`;
     const orig = document.getElementById('origImg');
     orig.src = URL.createObjectURL(file);
     orig.classList.remove('hidden');
     document.getElementById('origPlaceholder').classList.add('hidden');
 }
 
+const imageDropzone = document.getElementById('imageDropzone');
+const imageInput = document.getElementById('imageInput');
+['dragenter', 'dragover'].forEach(type => imageDropzone.addEventListener(type, e => {
+    e.preventDefault();
+    imageDropzone.classList.add('dragover');
+}));
+['dragleave', 'drop'].forEach(type => imageDropzone.addEventListener(type, e => {
+    e.preventDefault();
+    imageDropzone.classList.remove('dragover');
+}));
+imageDropzone.addEventListener('drop', e => {
+    if (!e.dataTransfer.files.length) return;
+    imageInput.files = e.dataTransfer.files;
+    previewImage({ target: imageInput });
+});
+
 async function inspectImage() {
     const input = document.getElementById('imageInput');
     if (!input.files[0]) return alert('Please select an image first!');
-
     const btn = document.getElementById('inspectBtn');
     btn.disabled = true;
-    btn.textContent = '⏳ Running YOLOv8 & LangGraph...';
-
+    btn.innerHTML = '<i data-lucide="loader-circle"></i>Running Analysis';
+    if (window.lucide) window.lucide.createIcons();
     const formData = new FormData();
     formData.append('file', input.files[0]);
-
     try {
         const res = await fetch('/analyze-image', { method: 'POST', body: formData });
         const data = await res.json();
-
         if (data.annotated_url) {
             const ann = document.getElementById('annotatedImg');
             ann.src = `${data.annotated_url}?t=${Date.now()}`;
             ann.classList.remove('hidden');
             document.getElementById('annotatedPlaceholder').classList.add('hidden');
         }
-
         const card = document.getElementById('reportCard');
         card.classList.remove('hidden');
-
         const detected = data.incident_detected;
         const incEl = document.getElementById('repIncident');
-        incEl.textContent = detected ? `INCIDENT: ${data.incident_type}` : 'STATUS: NO HAZARD DETECTED';
+        incEl.textContent = detected ? `Incident: ${data.incident_type}` : 'Status: No Hazard Detected';
         incEl.className = `text-lg font-bold uppercase ${detected ? 'text-rose-400' : 'text-emerald-400'}`;
-
         const areaPct = data.impact && data.impact.affected_area_ratio ? (data.impact.affected_area_ratio * 100).toFixed(1) : '0.0';
-        document.getElementById('repMetrics').textContent = `Confidence: ${Math.round((data.confidence || 0) * 100)}%  |  Impact Area: ${areaPct}%`;
+        document.getElementById('repMetrics').textContent = `Confidence: ${Math.round((data.confidence || 0) * 100)}% · Impact Area: ${areaPct}%`;
         document.getElementById('repAction').textContent = `Recommendation: ${data.recommendation?.action || 'Safe road condition.'}`;
-        document.getElementById('repSeverity').textContent = `Severity: ${(data.severity || 'unavailable').toUpperCase()} (Rule-based • Human review required)`;
+        document.getElementById('repSeverity').textContent = `Severity: ${(data.severity || 'unavailable').toUpperCase()} · Rule-based · Human review required`;
+        const duration = data.duration_ms != null ? ` · Processing: ${data.duration_ms} ms` : '';
+        document.getElementById('repMetrics').textContent += duration;
 
+        const detections = Array.isArray(data.detections) ? data.detections : [];
+        document.getElementById('detectionList').innerHTML = detections.length ? detections.map((d, index) => `
+            <div class="rounded-lg border border-slate-800 bg-[#0b1220] p-3">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs font-bold text-slate-100 uppercase">Detection ${index + 1}: ${d.class || 'Unknown'}</p>
+                    <span class="badge badge-cyan">${d.confidence != null ? Math.round(d.confidence * 100) + '%' : 'N/A'}</span>
+                </div>
+                <p class="mt-2 text-[10px] text-slate-500">Bounding box: ${d.bbox ? d.bbox.map(v => Number(v).toFixed(1)).join(', ') : 'Unavailable'} · Area: ${d.area_ratio != null ? (d.area_ratio * 100).toFixed(1) + '%' : 'Unavailable'}</p>
+            </div>`).join('') : '<div class="empty-state md:col-span-2">No object detections were returned.</div>';
+
+        const statusLabel = status => status === 'success' ? 'Success' : status === 'failed' ? 'Failed' : status === 'not_configured' ? 'Not configured' : 'Unknown';
+        document.getElementById('integrationTelegram').textContent = `Telegram: ${statusLabel(data.telegram_status)}`;
+        document.getElementById('integrationSheets').textContent = `Sheets: ${statusLabel(data.sheets_status)}`;
+        document.getElementById('integrationN8n').textContent = `ERP/n8n: ${statusLabel(data.n8n_status)}`;
         const badges = document.getElementById('repBadges');
-        if (detected && data.confidence >= 0.5) {
-            badges.classList.remove('hidden');
-        } else {
-            badges.classList.add('hidden');
-        }
+        if (detected && data.confidence >= 0.5) badges.classList.remove('hidden');
+        else badges.classList.add('hidden');
+        window.showToast(detected ? 'Image analysis completed.' : 'Analysis completed: no confirmed incident.', detected ? 'success' : 'success');
     } catch (err) {
+        window.showToast('Image analysis failed: ' + err.message, 'error');
         alert('Error: ' + err.message);
     } finally {
         btn.disabled = false;
-        btn.textContent = '⚡ Run Detection & Agent';
+        btn.innerHTML = '<i data-lucide="scan-search"></i>Run Analysis';
+        if (window.lucide) window.lucide.createIcons();
     }
 }
 </script>

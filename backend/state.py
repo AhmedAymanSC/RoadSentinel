@@ -15,3 +15,6 @@ class AlertState(TypedDict, total=False):
     requires_human_review: bool
     message: str
     mock: bool
+    telegram_status: str
+    sheets_status: str
+    n8n_status: str

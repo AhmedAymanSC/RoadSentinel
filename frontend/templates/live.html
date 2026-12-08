@@ -1,60 +1,78 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="mb-6">
-    <h2 class="text-2xl font-bold text-white">Live Stream Monitor</h2>
-    <p class="text-sm text-slate-400 mt-1">Real-time MJPEG camera feed (Webcam or RTSP IP Camera) with live YOLOv8 bounding boxes and anti-spam cooldown protection.</p>
+<div class="page-heading">
+    <div>
+        <h2>Live Monitoring</h2>
+        <p>Webcam or RTSP monitoring with YOLOv8 overlays and guarded alert dispatch.</p>
+    </div>
+    <span id="liveBadge" class="badge badge-red">Offline</span>
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    
-    <!-- Main Video Area (2/3) -->
-    <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-6">
-        <div class="flex justify-between items-center mb-4">
-            <h3 class="text-base font-bold text-white">Real-Time YOLOv8 Vision Feed</h3>
-            <span id="liveBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">● OFFLINE</span>
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+    <section class="panel xl:col-span-9">
+        <div class="panel-header">
+            <div class="panel-title"><i data-lucide="video"></i>Vision Feed</div>
+            <span class="badge badge-cyan">MJPEG / YOLOv8</span>
         </div>
-
-        <div class="bg-slate-950 border border-slate-800 rounded-xl aspect-video overflow-hidden flex items-center justify-center relative">
-            <img id="liveFeedImg" src="" alt="Live Stream" class="w-full h-full object-contain hidden"/>
-            <div id="streamPlaceholder" class="text-center p-6">
-                <p class="text-slate-400 text-sm font-medium">Camera Feed Standby</p>
-                <p class="text-xs text-slate-600 mt-1">Click "Start Feed" on the right panel to activate real-time inference</p>
+        <div class="panel-body">
+            <div class="media-frame">
+                <img id="liveFeedImg" src="" alt="Live RoadSentinel stream" class="hidden"/>
+                <div id="streamPlaceholder" class="media-placeholder">
+                    <div>
+                        <i data-lucide="cctv" class="mx-auto mb-3 text-slate-600" style="width:34px;height:34px"></i>
+                        <p class="text-sm font-bold text-slate-300">Camera feed standby</p>
+                        <p class="mt-1 text-[11px]">Configure a source and start the stream.</p>
+                    </div>
+                </div>
             </div>
         </div>
-        <p class="text-xs text-slate-500 text-center mt-3 font-mono">MJPEG Stream Endpoint: GET /video-feed?source=0  |  Real-Time Bounding Box Overlay</p>
-    </div>
+    </section>
 
-    <!-- Right Controls Sidebar (1/3) -->
-    <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
-        <div>
-            <h3 class="text-base font-bold text-white mb-4">Stream Source & Controls</h3>
-            
-            <label class="block text-xs text-slate-400 mb-1.5">Camera Source (0 = Webcam or RTSP URL)</label>
-            <input type="text" id="streamSource" value="0" placeholder="0 or rtsp://..." class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 outline-none rounded-xl px-3.5 py-2.5 text-sm text-white mb-4 font-mono"/>
+    <aside class="panel xl:col-span-3">
+        <div class="panel-header"><div class="panel-title"><i data-lucide="sliders-horizontal"></i>Stream Controls</div></div>
+        <div class="panel-body">
+            <label for="streamSource" class="mb-2 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Camera Source</label>
+            <input type="text" id="streamSource" value="0" placeholder="0 or rtsp://..." class="field font-mono"/>
+            <p class="mt-2 text-[10px] text-slate-500">Use 0 for the default camera or an RTSP URL.</p>
 
-            <div class="grid grid-cols-2 gap-3 mb-6">
-                <button onclick="toggleStream(true)" class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition">
-                    ▶ Start Feed
-                </button>
-                <button onclick="toggleStream(false)" class="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition">
-                    ⏹ Stop Feed
-                </button>
+            <div class="mt-5 grid grid-cols-2 gap-2">
+                <button type="button" onclick="toggleStream(true)" class="btn btn-primary"><i data-lucide="play"></i>Start</button>
+                <button type="button" onclick="toggleStream(false)" class="btn btn-danger"><i data-lucide="square"></i>Stop</button>
+            </div>
+
+            <div class="mt-5 border-t border-slate-800 pt-4">
+                <p class="mb-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Dispatch Guardrails</p>
+                <div class="space-y-2.5 text-[11px] text-slate-400">
+                    <div class="flex justify-between"><span>Confidence</span><strong class="text-slate-200">&ge; 50%</strong></div>
+                    <div class="flex justify-between"><span>Cooldown</span><strong class="text-slate-200">60 sec</strong></div>
+                    <div class="flex justify-between"><span>Duplicate alerting</span><strong class="text-slate-200">Blocked</strong></div>
+                    </div>
+                    <div class="mt-4 border-t border-slate-800 pt-4 space-y-2 text-[10px] text-slate-500">
+                        <div class="flex justify-between"><span>Telegram</span><strong id="liveTelegram" class="text-slate-300">Checking</strong></div>
+                        <div class="flex justify-between"><span>ERP/n8n</span><strong id="liveN8n" class="text-slate-300">Checking</strong></div>
+                </div>
             </div>
         </div>
+    </aside>
+</div>
 
-        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
-            <h4 class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">🛡️ Smart Dispatch Guardrails</h4>
-            <ul class="space-y-2.5 text-xs text-slate-400">
-                <li>• Confidence Threshold: <span class="text-white font-semibold">&gt;= 50%</span></li>
-                <li>• Temporal Cooldown: <span class="text-white font-semibold">60s per class</span></li>
-                <li>• Prevents duplicate Telegram alerts</li>
-                <li>• Auto-creates 1 ERPNext Issue per incident</li>
-                <li>• Auto-reconnect on stream drop</li>
-            </ul>
-        </div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+    <div class="panel p-4">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Detection Engine</p>
+        <p class="mt-2 text-sm font-bold text-slate-100">YOLOv8n</p>
+        <p class="mt-1 text-[10px] text-slate-500">Live bounding-box inference</p>
     </div>
-
+    <div class="panel p-4">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Stream Protocol</p>
+        <p class="mt-2 text-sm font-bold text-slate-100">MJPEG</p>
+        <p class="mt-1 text-[10px] text-slate-500">GET /video-feed</p>
+    </div>
+    <div class="panel p-4">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Alert Condition</p>
+        <p class="mt-2 text-sm font-bold text-slate-100">Confirmed Incident</p>
+        <p class="mt-1 text-[10px] text-slate-500">Human review remains required</p>
+    </div>
 </div>
 
 <script>
@@ -63,21 +81,30 @@ function toggleStream(start) {
     const placeholder = document.getElementById('streamPlaceholder');
     const badge = document.getElementById('liveBadge');
     const source = encodeURIComponent(document.getElementById('streamSource').value.trim() || '0');
-
     if (start) {
         img.src = `/video-feed?source=${source}&t=${Date.now()}`;
         img.classList.remove('hidden');
         placeholder.classList.add('hidden');
-        badge.textContent = '● LIVE FEED';
-        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/50 animate-pulse';
+        badge.textContent = 'Live';
+        badge.className = 'badge badge-green';
     } else {
         img.src = '';
         img.classList.add('hidden');
         placeholder.classList.remove('hidden');
-        badge.textContent = '● OFFLINE';
-        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700';
+        badge.textContent = 'Offline';
+        badge.className = 'badge badge-red';
     }
 }
+
+fetch('/api/health').then(r => r.json()).then(health => {
+    const telegram = document.getElementById('liveTelegram');
+    const n8n = document.getElementById('liveN8n');
+    telegram.textContent = health.telegram === 'configured' ? 'Configured' : 'Not configured';
+    n8n.textContent = health.n8n === 'configured' ? 'Configured' : 'Not configured';
+}).catch(() => {
+    document.getElementById('liveTelegram').textContent = 'Unknown';
+    document.getElementById('liveN8n').textContent = 'Unknown';
+});
 </script>
 
 {% endblock %}

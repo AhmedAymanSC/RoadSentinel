@@ -78,7 +78,12 @@ def detect(state: AlertState) -> AlertState:
             "incident_detected": True,
             "incident_type": best["class"],
             "confidence": best["confidence"],
-            "detections": [{"class": d["class"], "confidence": d["confidence"], "bbox": d["bbox"]} for d in detections],
+            "detections": [{
+                "class": d["class"],
+                "confidence": d["confidence"],
+                "bbox": d["bbox"],
+                "area_ratio": d["area_ratio"],
+            } for d in detections],
             "impact": {"affected_area_ratio": best["area_ratio"]},
             "mock": False,
         }
@@ -167,10 +172,15 @@ def send_telegram(state: AlertState) -> AlertState:
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         print("Telegram not configured - skipping.")
-        return {}
+        return {"telegram_status": "not_configured"}
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    requests.post(url, json={"chat_id": chat_id, "text": state["message"]}, timeout=10)
-    return {}
+    try:
+        res = requests.post(url, json={"chat_id": chat_id, "text": state["message"]}, timeout=10)
+        if res.ok:
+            return {"telegram_status": "success"}
+        return {"telegram_status": "failed"}
+    except requests.RequestException:
+        return {"telegram_status": "failed"}
 
 
 # ---------- Node 5: Google Sheets ----------
@@ -178,27 +188,30 @@ def log_sheet(state: AlertState) -> AlertState:
     sheet_url = os.getenv("GOOGLE_SHEET_URL")
     if not sheet_url or not os.path.exists("credentials.json"):
         print("Google Sheets not configured - skipping.")
-        return {}
-    import gspread
-    gc = gspread.service_account(filename="credentials.json")
-    sheet = gc.open_by_url(sheet_url).sheet1
-    rec_text = state["recommendation"]["action"] if isinstance(state["recommendation"], dict) else str(state["recommendation"])
-    sheet.append_row([
-        datetime.now().isoformat(),
-        state.get("incident_type") or "none",
-        state["confidence"],
-        state["severity"],
-        rec_text,
-        str(state["requires_human_review"]),
-    ])
-    return {}
+        return {"sheets_status": "not_configured"}
+    try:
+        import gspread
+        gc = gspread.service_account(filename="credentials.json")
+        sheet = gc.open_by_url(sheet_url).sheet1
+        rec_text = state["recommendation"]["action"] if isinstance(state["recommendation"], dict) else str(state["recommendation"])
+        sheet.append_row([
+            datetime.now().isoformat(),
+            state.get("incident_type") or "none",
+            state["confidence"],
+            state["severity"],
+            rec_text,
+            str(state["requires_human_review"]),
+        ])
+        return {"sheets_status": "success"}
+    except Exception:
+        return {"sheets_status": "failed"}
 
 # ---------- Node 6: n8n + ERPNext Workflow ----------
 def send_to_n8n(state: AlertState) -> AlertState:
     webhook_url = os.getenv("N8N_WEBHOOK_URL")
     if not webhook_url:
         print("N8N_WEBHOOK_URL not configured - skipping.")
-        return {}
+        return {"n8n_status": "not_configured"}
     payload = {
         "incident_detected": state.get("incident_detected", False),
         "incident_type": state.get("incident_type"),
@@ -211,6 +224,7 @@ def send_to_n8n(state: AlertState) -> AlertState:
     try:
         res = requests.post(webhook_url, json=payload, timeout=15)
         print(f"n8n Workflow triggered: {res.status_code} | {res.text[:120]}")
+        return {"n8n_status": "success" if res.ok else "failed"}
     except Exception as e:
         print(f"n8n Webhook error (non-blocking): {e}")
-    return {}
+        return {"n8n_status": "failed"}
