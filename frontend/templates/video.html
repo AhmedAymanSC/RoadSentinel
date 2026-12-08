@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-white">Video Timeline Scanner</h2>
+    <p class="text-sm text-slate-400 mt-1">Upload recorded dashcam or CCTV footage (MP4/AVI) to extract second-by-second incident timelines and dispatch Peak Incident alerts.</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- Left Column: Upload & Video Preview -->
+    <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+        <div>
+            <h3 class="text-base font-bold text-white mb-4">1. Upload & Preview Footage</h3>
+            
+            <label class="block border-2 border-dashed border-emerald-500/40 hover:border-emerald-400 bg-slate-950 rounded-xl p-5 text-center cursor-pointer transition mb-4">
+                <input type="file" id="videoInput" accept="video/*" class="hidden" onchange="previewVideo(event)"/>
+                <p class="text-sm font-semibold text-white">📁 Select MP4 / AVI Video File</p>
+                <p id="videoFileName" class="text-xs text-slate-400 mt-1">Sampled at 1 FPS • Peak Incident Auto-Dispatched</p>
+            </label>
+
+            <div class="bg-slate-950 border border-slate-800 rounded-xl aspect-video overflow-hidden flex items-center justify-center mb-4">
+                <video id="videoPlayer" controls class="w-full h-full hidden"></video>
+                <span id="videoPlaceholder" class="text-xs text-slate-500">Video Player Preview</span>
+            </div>
+        </div>
+
+        <button onclick="scanVideo()" id="scanBtn" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition">
+            🔍 Analyze Video Timeline
+        </button>
+    </div>
+
+    <!-- Right Column: Incident Timeline Cards -->
+    <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+            <h3 class="text-base font-bold text-white">2. Detected Incident Timeline</h3>
+            <span id="dispatchBadge" class="hidden px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/40">
+                ✓ Peak Dispatched to Telegram & ERPNext
+            </span>
+        </div>
+
+        <div id="timelineSummary" class="text-xs text-slate-400 mb-4 hidden"></div>
+
+        <div id="timelineContainer" class="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+            <div class="text-center py-16 text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">
+                Upload a video and click "Analyze Video Timeline" to inspect detected events.
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+function previewVideo(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('videoFileName').textContent = `Selected: ${file.name}`;
+    const player = document.getElementById('videoPlayer');
+    player.src = URL.createObjectURL(file);
+    player.classList.remove('hidden');
+    document.getElementById('videoPlaceholder').classList.add('hidden');
+}
+
+async function scanVideo() {
+    const input = document.getElementById('videoInput');
+    if (!input.files[0]) return alert('Please select a video file first!');
+
+    const btn = document.getElementById('scanBtn');
+    const container = document.getElementById('timelineContainer');
+    const badge = document.getElementById('dispatchBadge');
+    const summary = document.getElementById('timelineSummary');
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Scanning Frames with YOLOv8...';
+    badge.classList.add('hidden');
+    container.innerHTML = `<div class="text-center py-12 text-emerald-400 text-sm animate-pulse">Analyzing video frames at 1 FPS...</div>`;
+
+    const formData = new FormData();
+    formData.append('file', input.files[0]);
+
+    try {
+        const res = await fetch('/analyze-video', { method: 'POST', body: formData });
+        const data = await res.json();
+        const analysis = data.analysis;
+
+        summary.classList.remove('hidden');
+        summary.textContent = `Frames Analyzed: ${analysis.frames_analyzed}  |  Total Detections: ${analysis.total_incidents}`;
+
+        if (analysis.alert_dispatched) {
+            badge.classList.remove('hidden');
+        }
+
+        if (!analysis.timeline || analysis.timeline.length === 0) {
+            container.innerHTML = `<div class="text-center py-12 text-emerald-400 text-sm bg-emerald-950/20 border border-emerald-500/30 rounded-xl">✅ No road hazards detected in this video.</div>`;
+        } else {
+            const maxConf = Math.max(...analysis.timeline.map(i => i.confidence));
+            container.innerHTML = analysis.timeline.map(item => {
+                const isPeak = item.confidence === maxConf && item.confidence >= 0.5;
+                const colorClass = isPeak ? 'border-emerald-500 text-emerald-400' : (item.severity === 'high' ? 'border-rose-500/60 text-rose-400' : (item.severity === 'medium' ? 'border-amber-500/60 text-amber-400' : 'border-slate-700 text-slate-400'));
+                return `
+                <div class="bg-slate-950 border ${colorClass.split(' ')[0]} rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p class="text-xs font-bold ${colorClass.split(' ')[1]}">00:${String(Math.floor(item.timestamp_sec)).padStart(2, '0')}s ${isPeak ? '(PEAK INCIDENT)' : ''}</p>
+                        <p class="text-sm font-bold text-white uppercase mt-0.5">Class: ${item.incident_type}</p>
+                    </div>
+                    <div class="text-xs text-slate-400">
+                        Confidence: <span class="text-white font-semibold">${Math.round(item.confidence * 100)}%</span>  |  Area: <span class="text-white font-semibold">${(item.impact_ratio * 100).toFixed(1)}%</span>
+                    </div>
+                    <span class="px-3 py-1 rounded-lg bg-slate-900 border ${colorClass.split(' ')[0]} text-xs font-bold ${colorClass.split(' ')[1]} uppercase">
+                        ${item.severity} ${isPeak ? '• SENT' : ''}
+                    </span>
+                </div>`;
+            }).join('');
+        }
+    } catch (err) {
+        container.innerHTML = `<div class="text-rose-400 text-sm">❌ Error: ${err.message}</div>`;
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '🔍 Analyze Video Timeline';
+    }
+}
+</script>
+
+{% endblock %}

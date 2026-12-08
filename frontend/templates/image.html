@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-white">Image Inspector</h2>
+    <p class="text-sm text-slate-400 mt-1">Side-by-side visual inspection comparing raw input with YOLOv8 annotated detections, severity assessment, and ERPNext dispatch.</p>
+</div>
+
+<!-- Upload Action Bar -->
+<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex items-center gap-4">
+        <label class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer transition">
+            Choose Image
+            <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="previewImage(event)"/>
+        </label>
+        <span id="selectedFileName" class="text-xs text-slate-400">No file selected (JPG / PNG / WEBP)</span>
+    </div>
+    <button onclick="inspectImage()" id="inspectBtn" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+        ⚡ Run Detection & Agent
+    </button>
+</div>
+
+<!-- Side-by-Side Comparison -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Original Input Image</p>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl h-72 flex items-center justify-center overflow-hidden">
+            <img id="origImg" src="" class="w-full h-full object-contain hidden"/>
+            <span id="origPlaceholder" class="text-xs text-slate-600">Raw Uploaded Image Preview</span>
+        </div>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">YOLOv8 Annotated Output (Bounding Boxes)</p>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl h-72 flex items-center justify-center overflow-hidden">
+            <img id="annotatedImg" src="" class="w-full h-full object-contain hidden"/>
+            <span id="annotatedPlaceholder" class="text-xs text-slate-600">Annotated Detections Will Appear Here</span>
+        </div>
+    </div>
+</div>
+
+<!-- Bottom AI Decision & Dispatch Report -->
+<div id="reportCard" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-6">
+    <h3 class="text-sm font-bold text-white mb-4">AI Agent Decision & Automated Dispatch Report</h3>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div class="lg:col-span-3">
+            <p id="repIncident" class="text-lg font-bold text-rose-400 uppercase">INCIDENT: NONE</p>
+            <p id="repMetrics" class="text-xs text-slate-400 mt-1">Confidence: 0% | Area: 0%</p>
+        </div>
+        <div class="lg:col-span-6">
+            <p id="repAction" class="text-sm text-white font-medium">Recommendation: -</p>
+            <p id="repSeverity" class="text-xs text-amber-400 mt-1">Severity: -</p>
+        </div>
+        <div id="repBadges" class="lg:col-span-3 space-y-2">
+            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-sky-500/40 text-sky-400 text-xs font-semibold text-center">✓ Telegram Alert Sent</div>
+            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-emerald-500/40 text-emerald-400 text-xs font-semibold text-center">✓ Google Sheet Logged</div>
+            <div class="px-3 py-1.5 rounded-lg bg-slate-950 border border-indigo-500/40 text-indigo-300 text-xs font-semibold text-center">✓ ERPNext Issue Created</div>
+        </div>
+    </div>
+</div>
+
+<script>
+function previewImage(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('selectedFileName').textContent = `Selected File: ${file.name}`;
+    const orig = document.getElementById('origImg');
+    orig.src = URL.createObjectURL(file);
+    orig.classList.remove('hidden');
+    document.getElementById('origPlaceholder').classList.add('hidden');
+}
+
+async function inspectImage() {
+    const input = document.getElementById('imageInput');
+    if (!input.files[0]) return alert('Please select an image first!');
+
+    const btn = document.getElementById('inspectBtn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Running YOLOv8 & LangGraph...';
+
+    const formData = new FormData();
+    formData.append('file', input.files[0]);
+
+    try {
+        const res = await fetch('/analyze-image', { method: 'POST', body: formData });
+        const data = await res.json();
+
+        if (data.annotated_url) {
+            const ann = document.getElementById('annotatedImg');
+            ann.src = `${data.annotated_url}?t=${Date.now()}`;
+            ann.classList.remove('hidden');
+            document.getElementById('annotatedPlaceholder').classList.add('hidden');
+        }
+
+        const card = document.getElementById('reportCard');
+        card.classList.remove('hidden');
+
+        const detected = data.incident_detected;
+        const incEl = document.getElementById('repIncident');
+        incEl.textContent = detected ? `INCIDENT: ${data.incident_type}` : 'STATUS: NO HAZARD DETECTED';
+        incEl.className = `text-lg font-bold uppercase ${detected ? 'text-rose-400' : 'text-emerald-400'}`;
+
+        const areaPct = data.impact && data.impact.affected_area_ratio ? (data.impact.affected_area_ratio * 100).toFixed(1) : '0.0';
+        document.getElementById('repMetrics').textContent = `Confidence: ${Math.round((data.confidence || 0) * 100)}%  |  Impact Area: ${areaPct}%`;
+        document.getElementById('repAction').textContent = `Recommendation: ${data.recommendation?.action || 'Safe road condition.'}`;
+        document.getElementById('repSeverity').textContent = `Severity: ${(data.severity || 'unavailable').toUpperCase()} (Rule-based • Human review required)`;
+
+        const badges = document.getElementById('repBadges');
+        if (detected && data.confidence >= 0.5) {
+            badges.classList.remove('hidden');
+        } else {
+            badges.classList.add('hidden');
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ Run Detection & Agent';
+    }
+}
+</script>
+
+{% endblock %}

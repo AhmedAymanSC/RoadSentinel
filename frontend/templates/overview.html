@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-white">Command Overview</h2>
+    <p class="text-sm text-slate-400 mt-1">Central operations dashboard displaying live KPIs, one-click demo triggers, and real-time n8n / ERPNext synchronization logs.</p>
+</div>
+
+<!-- 4 KPI Cards -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Scans</p>
+        <p id="kpi-scans" class="text-3xl font-bold text-sky-400 mt-2">{{ stats.total_scans }}</p>
+        <p class="text-xs text-slate-500 mt-2">Images, videos & live frames</p>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Incidents Detected</p>
+        <p id="kpi-incidents" class="text-3xl font-bold text-amber-400 mt-2">{{ stats.incidents_detected }}</p>
+        <p class="text-xs text-slate-500 mt-2">Across 5 hazard classes</p>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">High Severity Alerts</p>
+        <p id="kpi-high" class="text-3xl font-bold text-rose-500 mt-2">{{ stats.high_severity }}</p>
+        <p class="text-xs text-slate-500 mt-2">Immediate emergency priority</p>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">ERPNext Tickets Synced</p>
+        <p id="kpi-erp" class="text-3xl font-bold text-indigo-400 mt-2">{{ stats.erp_tickets }}</p>
+        <p class="text-xs text-slate-500 mt-2">Auto-created via n8n webhook</p>
+    </div>
+</div>
+
+<!-- Main 2-Column Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- Left Column: Quick Demo Presets & Shortcuts -->
+    <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+        <div>
+            <h3 class="text-base font-bold text-white">Quick Demo Presets (Live Presentation)</h3>
+            <p class="text-xs text-slate-400 mt-1 mb-5">Trigger full LangGraph + Telegram + ERPNext pipeline in 1 click:</p>
+
+            <div class="space-y-3">
+                <button onclick="runDemo('fire', 0.88)" class="w-full py-3 px-4 rounded-xl bg-slate-950 border border-rose-500/50 hover:bg-rose-500/10 text-rose-400 font-semibold text-sm transition flex items-center justify-center gap-2">
+                    ⚡ Simulate Fire Incident (HIGH)
+                </button>
+                <button onclick="runDemo('flood', 0.68)" class="w-full py-3 px-4 rounded-xl bg-slate-950 border border-sky-500/50 hover:bg-sky-500/10 text-sky-400 font-semibold text-sm transition flex items-center justify-center gap-2">
+                    ⚡ Simulate Flood Incident (MEDIUM)
+                </button>
+                <button onclick="runDemo('road_collapse', 0.85)" class="w-full py-3 px-4 rounded-xl bg-slate-950 border border-amber-500/50 hover:bg-amber-500/10 text-amber-400 font-semibold text-sm transition flex items-center justify-center gap-2">
+                    ⚡ Simulate Road Collapse (HIGH)
+                </button>
+            </div>
+            <div id="demoStatus" class="mt-3 text-xs text-center text-emerald-400 hidden"></div>
+        </div>
+
+        <div class="mt-8 pt-5 border-t border-slate-800">
+            <p class="text-xs font-semibold text-slate-300 mb-3">Connected Systems Shortcuts</p>
+            <div class="grid grid-cols-2 gap-3">
+                <a href="https://erpnext-jns-bjz.jh.frappe.cloud/app/issue" target="_blank" class="py-2.5 px-3 rounded-xl bg-indigo-950/60 border border-indigo-500/40 hover:bg-indigo-900/60 text-indigo-200 text-xs font-semibold text-center transition">
+                    ↗ ERPNext Issues
+                </a>
+                <a href="https://docs.google.com/spreadsheets/d/1_BgM8cUPdYxH-NQibyY2mqVtMBdpKmrCfttrLGQhiJY/edit" target="_blank" class="py-2.5 px-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 hover:bg-emerald-900/60 text-emerald-200 text-xs font-semibold text-center transition">
+                    ↗ Google Sheets
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Live Agent & ERPNext Sync Log -->
+    <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+        <div class="flex justify-between items-center mb-5">
+            <h3 class="text-base font-bold text-white">Live Agent & ERPNext Sync Log</h3>
+            <span class="text-xs text-emerald-400 font-medium flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Auto-Updating
+            </span>
+        </div>
+
+        <div id="syncLogContainer" class="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+            {% if logs %}
+                {% for log in logs %}
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs font-mono text-slate-500">{{ log.time }}</span>
+                        <span class="text-sm font-bold text-white uppercase">{{ log.incident_type }}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-md font-semibold {{ 'bg-rose-500/10 text-rose-400 border border-rose-500/30' if log.severity == 'high' else 'bg-amber-500/10 text-amber-400 border border-amber-500/30' }}">
+                            {{ log.severity | upper }} ({{ (log.confidence * 100) | round(0) | int }}%)
+                        </span>
+                    </div>
+                    <span class="text-xs text-emerald-400 font-medium">✓ {{ log.status }}</span>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="text-center py-12 text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">
+                    No incidents logged in this session yet. Click a Quick Demo preset or scan media to see live sync logs.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+</div>
+
+<script>
+async function runDemo(cls, conf) {
+    const statusBox = document.getElementById('demoStatus');
+    statusBox.classList.remove('hidden');
+    statusBox.textContent = `⏳ Triggering LangGraph + Telegram + ERPNext for ${cls.toUpperCase()}...`;
+
+    try {
+        const res = await fetch('/roadsentinel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mock_class: cls, mock_confidence: conf })
+        });
+        await res.json();
+        statusBox.textContent = `✅ Dispatched ${cls.toUpperCase()} alert & synced ERPNext Issue! Refreshing...`;
+        setTimeout(() => window.location.reload(), 800);
+    } catch (e) {
+        statusBox.textContent = `❌ Error: ${e.message}`;
+    }
+}
+</script>
+
+{% endblock %}

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="mb-6">
+    <h2 class="text-2xl font-bold text-white">Live Stream Monitor</h2>
+    <p class="text-sm text-slate-400 mt-1">Real-time MJPEG camera feed (Webcam or RTSP IP Camera) with live YOLOv8 bounding boxes and anti-spam cooldown protection.</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- Main Video Area (2/3) -->
+    <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-base font-bold text-white">Real-Time YOLOv8 Vision Feed</h3>
+            <span id="liveBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">● OFFLINE</span>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl aspect-video overflow-hidden flex items-center justify-center relative">
+            <img id="liveFeedImg" src="" alt="Live Stream" class="w-full h-full object-contain hidden"/>
+            <div id="streamPlaceholder" class="text-center p-6">
+                <p class="text-slate-400 text-sm font-medium">Camera Feed Standby</p>
+                <p class="text-xs text-slate-600 mt-1">Click "Start Feed" on the right panel to activate real-time inference</p>
+            </div>
+        </div>
+        <p class="text-xs text-slate-500 text-center mt-3 font-mono">MJPEG Stream Endpoint: GET /video-feed?source=0  |  Real-Time Bounding Box Overlay</p>
+    </div>
+
+    <!-- Right Controls Sidebar (1/3) -->
+    <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+        <div>
+            <h3 class="text-base font-bold text-white mb-4">Stream Source & Controls</h3>
+            
+            <label class="block text-xs text-slate-400 mb-1.5">Camera Source (0 = Webcam or RTSP URL)</label>
+            <input type="text" id="streamSource" value="0" placeholder="0 or rtsp://..." class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 outline-none rounded-xl px-3.5 py-2.5 text-sm text-white mb-4 font-mono"/>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <button onclick="toggleStream(true)" class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition">
+                    ▶ Start Feed
+                </button>
+                <button onclick="toggleStream(false)" class="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition">
+                    ⏹ Stop Feed
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+            <h4 class="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">🛡️ Smart Dispatch Guardrails</h4>
+            <ul class="space-y-2.5 text-xs text-slate-400">
+                <li>• Confidence Threshold: <span class="text-white font-semibold">&gt;= 50%</span></li>
+                <li>• Temporal Cooldown: <span class="text-white font-semibold">60s per class</span></li>
+                <li>• Prevents duplicate Telegram alerts</li>
+                <li>• Auto-creates 1 ERPNext Issue per incident</li>
+                <li>• Auto-reconnect on stream drop</li>
+            </ul>
+        </div>
+    </div>
+
+</div>
+
+<script>
+function toggleStream(start) {
+    const img = document.getElementById('liveFeedImg');
+    const placeholder = document.getElementById('streamPlaceholder');
+    const badge = document.getElementById('liveBadge');
+    const source = encodeURIComponent(document.getElementById('streamSource').value.trim() || '0');
+
+    if (start) {
+        img.src = `/video-feed?source=${source}&t=${Date.now()}`;
+        img.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+        badge.textContent = '● LIVE FEED';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/50 animate-pulse';
+    } else {
+        img.src = '';
+        img.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        badge.textContent = '● OFFLINE';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700';
+    }
+}
+</script>
+
+{% endblock %}
