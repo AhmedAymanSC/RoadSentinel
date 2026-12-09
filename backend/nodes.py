@@ -108,7 +108,7 @@ def detect(state: AlertState) -> AlertState:
 
 # ---------- Router ----------
 def route(state: AlertState) -> str:
-    if state["incident_detected"] and state["confidence"] >= 0.5:
+    if state["incident_detected"] and state["confidence"] >= 0.28:
         return "alert_path"
     return "review_path"
 

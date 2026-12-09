@@ -48,7 +48,7 @@ def analyze_video_file(video_path: str, sample_fps: int = 1):
             frame_dets = []
 
             for box in results.boxes:
-                cls_name = model.names[int(box.cls[0])].lower().replace(" ", "_")
+                cls_name = model.names[int(box.cls[0])].lower().replace(" ", "_").replace("-", "_").replace("-", "_")
                 if cls_name not in ALLOWED_CLASSES:
                     continue
                 conf = round(float(box.conf[0]), 2)
@@ -95,6 +95,8 @@ def analyze_video_file(video_path: str, sample_fps: int = 1):
 
 ACTIVE_STREAM_ID = 0
 CAMERA_LOCK = threading.Lock()
+_cascade_cls = getattr(cv2, "CascadeClassifier", None)
+FACE_CASCADE = _cascade_cls(cv2.data.haarcascades + "haarcascade_frontalface_default.xml") if (_cascade_cls and hasattr(cv2, "data")) else None
 
 def _dispatch_async(image_path: str, location: str):
     try:
@@ -126,6 +128,28 @@ def stop_live_stream():
     ACTIVE_STREAM_ID += 1
     return {"status": "stopped"}
 
+def _open_camera_cross_platform(source):
+    # لو الرابط RTSP أو ملف فيديو افتحه مباشرة
+    if not isinstance(source, int):
+        return cv2.VideoCapture(source)
+
+    # تحديد الباك إند المناسب: DirectShow لويندوز، والافتراضي (V4L2) للينكس
+    backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+
+    # ترتيب المحاولة: المصدر المطلوب أولاً، ثم البديل (0 أو 1) تلقائياً
+    candidates = [source, 0 if source != 0 else 1]
+    for cam_idx in candidates:
+        cap = cv2.VideoCapture(cam_idx, backend)
+        if cap is not None and cap.isOpened():
+            if os.name != "nt":
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            ret, _ = cap.read()
+            if ret:
+                return cap
+            cap.release()
+    return None
+
 def generate_live_frames(source=0, location: str = "Unspecified Sector"):
     global ACTIVE_STREAM_ID
     ACTIVE_STREAM_ID += 1
@@ -145,10 +169,9 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
         if my_id != ACTIVE_STREAM_ID:
             return
 
-        cap = cv2.VideoCapture(source)
-        if isinstance(source, int):
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        cap = _open_camera_cross_platform(source)
+        if cap is None:
+            return
 
         while cap.isOpened() and my_id == ACTIVE_STREAM_ID:
             ret, frame = cap.read()
@@ -162,30 +185,65 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
 
             h, w, _ = frame.shape
             total_area = w * h
-            results = model.predict(source=frame, conf=0.75, verbose=False)[0]
+            faces = ()
+            if FACE_CASCADE is not None and not FACE_CASCADE.empty():
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                faces = FACE_CASCADE.detectMultiScale(gray, scaleFactor=1.15, minNeighbors=5, minSize=(50, 50))
+
+            results = model.predict(source=frame, conf=0.15, verbose=False)[0]
             annotated_frame = frame.copy()
             seen_in_frame = set()
 
             for box in results.boxes:
-                cls_name = model.names[int(box.cls[0])].lower().replace(" ", "_")
+                cls_name = model.names[int(box.cls[0])].lower().replace(" ", "_").replace("-", "_").replace("-", "_")
                 if cls_name not in ALLOWED_CLASSES:
                     continue
 
                 x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
+                conf = float(box.conf[0])
                 area_ratio = ((x2 - x1) * (y2 - y1)) / total_area
-                if area_ratio > 0.85:
+
+                # قواعد مخصصة: الحريق يحتاج ثقة أعلى ومساحة أصغر، بينما الفيضان يغطي مساحة واسعة وثقته أقل
+                if cls_name == "fire":
+                    if conf < 0.52 or area_ratio > 0.45:
+                        continue
+                else:
+                    print(f"[RAW] {cls_name}: {conf:.2f} (area={area_ratio:.2f})")
+                    if conf < 0.18 or area_ratio > 0.92:
+                        continue
+
+                # تجاهل المربع إذا كان يحتوي على وجه بشري (منع الإنذارات الكاذبة على الأشخاص)
+                is_human = False
+                for (fx, fy, fw, fh) in faces:
+                    fcx, fcy = fx + fw // 2, fy + fh // 2
+                    if x1 <= fcx <= x2 and y1 <= fcy <= y2:
+                        is_human = True
+                        break
+                if is_human:
                     continue
+
+                # فلتر لوني: الحريق الحقيقي يحتاج تشبعاً لونياً دافئاً (يستبعد الهودي الرمادي وإضاءة الغرفة الباهتة)
+                if cls_name == "fire":
+                    roi = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+                    if roi.size > 0:
+                        hsv_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+                        mean_sat = float(hsv_roi[:, :, 1].mean())
+                        if mean_sat < 65.0:
+                            continue
 
                 seen_in_frame.add(cls_name)
                 detection_streak[cls_name] = detection_streak.get(cls_name, 0) + 1
 
-                if detection_streak[cls_name] >= 4:
-                    conf = float(box.conf[0])
-                    cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-                    cv2.putText(annotated_frame, f"{cls_name} {conf:.2f}", (x1, max(20, y1 - 10)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                conf = float(box.conf[0])
+                color = (0, 0, 255) if detection_streak[cls_name] >= 2 else (0, 165, 255)
+                cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), color, 3)
+                cv2.putText(annotated_frame, f"{cls_name.upper()} {conf*100:.0f}%", (x1, max(25, y1 - 10)),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
 
-                    if conf >= 0.80 and can_dispatch_alert(cls_name):
+                if detection_streak[cls_name] >= 2:
+                    print(f"🔥 Live Det: {cls_name} ({conf:.2f})")
+                    min_alert_conf = 0.52 if cls_name == "fire" else 0.22
+                    if conf >= min_alert_conf and can_dispatch_alert(cls_name):
                         alert_img = f"uploaded_images/live_{int(time.time())}.jpg"
                         cv2.imwrite(alert_img, frame)
                         threading.Thread(target=_dispatch_async, args=(alert_img, location), daemon=True).start()
