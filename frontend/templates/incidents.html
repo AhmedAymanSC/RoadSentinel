@@ -28,6 +28,7 @@
             <option value="">All sources</option>
             <option value="Image">Image</option>
             <option value="Video">Video</option>
+            <option value="Live Stream">Live Stream</option>
             <option value="Demo Preset">Demo preset</option>
         </select>
         <button type="button" id="clearFilters" class="btn btn-secondary"><i data-lucide="rotate-ccw"></i>Clear Filters</button>
@@ -49,7 +50,7 @@
                             <div class="flex flex-wrap items-center justify-between gap-3">
                                 <div>
                                     <p class="text-xs font-bold uppercase text-slate-100">{{ incident.incident_type or "Unknown" }}</p>
-                                    <p class="mt-1 text-[10px] text-slate-500">{{ incident.timestamp }} · {{ incident.source }}{% if incident.filename %} · {{ incident.filename }}{% endif %}</p>
+                                    <p class="mt-1 text-[10px] text-slate-500">{{ incident.timestamp }} · {{ incident.source }} · {{ incident.location or 'Unspecified Sector' }}{% if incident.filename %} · {{ incident.filename }}{% endif %}</p>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="badge {{ 'badge-red' if incident.severity == 'critical' or incident.severity == 'high' else ('badge-yellow' if incident.severity == 'medium' else 'badge-green') }}">{{ incident.severity }}</span>

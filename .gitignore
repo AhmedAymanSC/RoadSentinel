@@ -1,18 +1,21 @@
+# Virtual environment & Python cache
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+
+# Secrets & Credentials (NEVER commit)
 .env
 credentials.json
+
+# Local runtime data & temporary uploads
+data/*.db
+data/*.json
 uploaded_images/*
 !uploaded_images/.gitkeep
 frontend/static/annotated/*
 !frontend/static/annotated/.gitkeep
-ai/merged_dataset/
-ai/dataset-1/
-ai/Flood-Detection-1/
-runs/
-ai/runs/
-.DS_Store
+
+# IDE & Base Models
 .vscode/
 ai/base_models/
-data/incidents.json

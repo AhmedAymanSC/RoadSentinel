@@ -18,7 +18,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from backend.graph import graph
-from ai.stream_processor import analyze_video_file, generate_live_frames
+from backend.database import insert_incident, fetch_incidents, get_persistent_stats, get_persistent_logs, increment_scans
+from ai.stream_processor import analyze_video_file, generate_live_frames, stop_live_stream
 
 app = FastAPI(title="RoadSentinel Command Center")
 
@@ -30,13 +31,8 @@ os.makedirs(ANNOTATED_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory="frontend/static"), name="frontend/static")
 templates = Jinja2Templates(directory="frontend/templates")
 
-SESSION_STATS = {
-    "total_scans": 0,
-    "incidents_detected": 0,
-    "high_severity": 0,
-    "erp_tickets": 0,
-}
-SYNC_LOGS = []
+SESSION_STATS = get_persistent_stats()
+SYNC_LOGS = get_persistent_logs()
 HISTORY_DIR = Path("data")
 HISTORY_FILE = HISTORY_DIR / "incidents.json"
 HISTORY_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,6 +41,9 @@ INCIDENT_LOCK = threading.RLock()
 
 
 def load_incidents() -> list:
+    return fetch_incidents()
+
+def _legacy_load_incidents() -> list:
     with INCIDENT_LOCK:
         if not HISTORY_FILE.exists():
             return []
@@ -63,7 +62,7 @@ def save_incident(result: dict, source: str, filename: str = "", duration_ms: in
     with INCIDENT_LOCK:
         incidents = load_incidents()
         detections = result.get("detections", [])
-        incidents.insert(0, {
+        new_rec = {
             "id": uuid.uuid4().hex,
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "source": source,
@@ -78,8 +77,11 @@ def save_incident(result: dict, source: str, filename: str = "", duration_ms: in
             "annotated_url": result.get("annotated_url"),
             "telegram_status": result.get("telegram_status", "unknown"),
             "sheets_status": result.get("sheets_status", "unknown"),
+            "location": result.get("location", "Unspecified Sector"),
             "n8n_status": result.get("n8n_status", "unknown"),
-        })
+        }
+        insert_incident(new_rec)
+        incidents.insert(0, new_rec)
         temp_file = HISTORY_FILE.with_suffix(".json.tmp")
         try:
             temp_file.write_text(
@@ -95,7 +97,8 @@ def save_incident(result: dict, source: str, filename: str = "", duration_ms: in
 
 
 def record_activity(result: dict, source_label: str = "Scan", filename: str = "", duration_ms: int = 0):
-    SESSION_STATS["total_scans"] += 1
+    increment_scans(1)
+    SESSION_STATS.update(get_persistent_stats())
     save_incident(result, source_label, filename, duration_ms)
     if result.get("incident_detected"):
         SESSION_STATS["incidents_detected"] += 1
@@ -178,8 +181,8 @@ async def page_overview(request: Request):
     return templates.TemplateResponse(request=request, name="overview.html", context={
         "title": "Command Overview",
         "active_page": "overview",
-        "stats": SESSION_STATS,
-        "logs": SYNC_LOGS
+        "stats": get_persistent_stats(),
+        "logs": get_persistent_logs()
     })
 
 
@@ -317,7 +320,8 @@ async def analyze_video(file: UploadFile = File(...)):
         summary = analyze_video_file(file_path, sample_fps=1)
         duration_ms = int((time.perf_counter() - started) * 1000)
         summary["duration_ms"] = duration_ms
-        SESSION_STATS["total_scans"] += summary.get("frames_analyzed", 0)
+        increment_scans(summary.get("frames_analyzed", 0))
+        SESSION_STATS.update(get_persistent_stats())
         if summary.get("alert_dispatched") and summary.get("timeline"):
             peak = max(summary["timeline"], key=lambda x: x["confidence"])
             SESSION_STATS["incidents_detected"] += 1
@@ -356,11 +360,16 @@ async def analyze_video(file: UploadFile = File(...)):
 
 
 @app.get("/video-feed")
-def video_feed(source: str = "0"):
+def video_feed(source: str = "1", location: str = "Unspecified Sector"):
     return StreamingResponse(
-        generate_live_frames(source),
+        generate_live_frames(source, location),
         media_type="multipart/x-mixed-replace; boundary=frame"
     )
+
+
+@app.post("/stop-feed")
+def stop_feed():
+    return stop_live_stream()
 
 
 @app.post("/roadsentinel")

@@ -1,3 +1,7 @@
+import uuid
+from datetime import datetime
+from backend.database import insert_incident, increment_scans
+import threading
 import os
 import time
 import cv2
@@ -40,7 +44,7 @@ def analyze_video_file(video_path: str, sample_fps: int = 1):
             total_area = w * h
 
             # فحص سريع بـ YOLO بدون إرسال رسائل لكل فريم
-            results = model.predict(source=frame, conf=0.35, verbose=False)[0]
+            results = model.predict(source=frame, conf=0.60, verbose=False)[0]
             frame_dets = []
 
             for box in results.boxes:
@@ -89,44 +93,111 @@ def analyze_video_file(video_path: str, sample_fps: int = 1):
         "timeline": incidents_timeline
     }
 
-def generate_live_frames(source=0):
-    """توليد بث حي MJPEG للمتصفح مع رسم المربعات وإرسال تنبيهات محكومة بـ Cooldown"""
+ACTIVE_STREAM_ID = 0
+CAMERA_LOCK = threading.Lock()
+
+def _dispatch_async(image_path: str, location: str):
+    try:
+        res = graph.invoke({"image_path": image_path, "location": location})
+        if res.get("incident_detected"):
+            insert_incident({
+                "id": uuid.uuid4().hex,
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "source": "Live Stream",
+                "location": location,
+                "filename": "live_camera",
+                "incident_type": res.get("incident_type"),
+                "confidence": res.get("confidence"),
+                "severity": res.get("severity", "medium"),
+                "detections": res.get("detections", []),
+                "affected_area_ratio": res.get("impact", {}).get("affected_area_ratio"),
+                "duration_ms": 0,
+                "mock": False,
+                "telegram_status": res.get("telegram_status", "unknown"),
+                "sheets_status": res.get("sheets_status", "unknown"),
+                "n8n_status": res.get("n8n_status", "unknown"),
+            })
+    finally:
+        if os.path.exists(image_path):
+            os.remove(image_path)
+
+def stop_live_stream():
+    global ACTIVE_STREAM_ID
+    ACTIVE_STREAM_ID += 1
+    return {"status": "stopped"}
+
+def generate_live_frames(source=0, location: str = "Unspecified Sector"):
+    global ACTIVE_STREAM_ID
+    ACTIVE_STREAM_ID += 1
+    my_id = ACTIVE_STREAM_ID
+
     if isinstance(source, str) and source.isdigit():
         source = int(source)
 
-    cap = cv2.VideoCapture(source)
-    temp_live = "uploaded_images/temp_live_frame.jpg"
+    if not CAMERA_LOCK.acquire(timeout=5.0):
+        return
+
+    cap = None
+    detection_streak = {}
+    frame_counter = 0
 
     try:
-        while cap.isOpened():
+        if my_id != ACTIVE_STREAM_ID:
+            return
+
+        cap = cv2.VideoCapture(source)
+        if isinstance(source, int):
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+        while cap.isOpened() and my_id == ACTIVE_STREAM_ID:
             ret, frame = cap.read()
             if not ret:
-                time.sleep(0.5)
+                time.sleep(0.05)
                 continue
 
-            results = model.predict(source=frame, conf=0.35, verbose=False)[0]
+            frame_counter += 1
+            if frame_counter % 30 == 0:
+                increment_scans(1)
+
+            h, w, _ = frame.shape
+            total_area = w * h
+            results = model.predict(source=frame, conf=0.75, verbose=False)[0]
             annotated_frame = frame.copy()
+            seen_in_frame = set()
 
             for box in results.boxes:
                 cls_name = model.names[int(box.cls[0])].lower().replace(" ", "_")
                 if cls_name not in ALLOWED_CLASSES:
                     continue
 
-                conf = float(box.conf[0])
                 x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                
-                cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-                cv2.putText(annotated_frame, f"{cls_name} {conf:.2f}", (x1, max(20, y1 - 10)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                area_ratio = ((x2 - x1) * (y2 - y1)) / total_area
+                if area_ratio > 0.85:
+                    continue
 
-                if conf >= 0.5 and can_dispatch_alert(cls_name):
-                    cv2.imwrite(temp_live, frame)
-                    graph.invoke({"image_path": temp_live})
+                seen_in_frame.add(cls_name)
+                detection_streak[cls_name] = detection_streak.get(cls_name, 0) + 1
 
-            _, buffer = cv2.imencode('.jpg', annotated_frame)
-            yield (b'--frame\r\n'
-                   b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+                if detection_streak[cls_name] >= 4:
+                    conf = float(box.conf[0])
+                    cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
+                    cv2.putText(annotated_frame, f"{cls_name} {conf:.2f}", (x1, max(20, y1 - 10)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+
+                    if conf >= 0.80 and can_dispatch_alert(cls_name):
+                        alert_img = f"uploaded_images/live_{int(time.time())}.jpg"
+                        cv2.imwrite(alert_img, frame)
+                        threading.Thread(target=_dispatch_async, args=(alert_img, location), daemon=True).start()
+
+            for cls_name in list(detection_streak.keys()):
+                if cls_name not in seen_in_frame:
+                    detection_streak[cls_name] = 0
+
+            _, buffer = cv2.imencode(".jpg", annotated_frame)
+            yield (b"--frame\r\n"
+                   b"Content-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n")
     finally:
-        cap.release()
-        if os.path.exists(temp_live):
-            os.remove(temp_live)
+        if cap is not None:
+            cap.release()
+        CAMERA_LOCK.release()

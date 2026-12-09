@@ -130,6 +130,7 @@ def alert_path(state: AlertState) -> AlertState:
     message = (
         "🚨 RoadSentinel Alert\n"
         f"Incident: {state['incident_type']}\n"
+        f"Location: {state.get('location') or 'Unspecified Sector'}\n"
         f"Confidence: {c * 100:.0f}%\n"
         f"Estimated Impact Area: {area_ratio * 100:.1f}% of frame\n"
         f"Estimated Severity: {severity} (rule-based, not verified)\n"
@@ -201,6 +202,7 @@ def log_sheet(state: AlertState) -> AlertState:
             state["severity"],
             rec_text,
             str(state["requires_human_review"]),
+            state.get("location") or "Unspecified Sector",
         ])
         return {"sheets_status": "success"}
     except Exception:
@@ -219,6 +221,7 @@ def send_to_n8n(state: AlertState) -> AlertState:
         "detections": state.get("detections", []),
         "impact": state.get("impact", {}),
         "severity": state.get("severity"),
+        "location": state.get("location") or "Unspecified Sector",
         "mock": False
     }
     try:

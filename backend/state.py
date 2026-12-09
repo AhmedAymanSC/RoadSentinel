@@ -3,6 +3,7 @@ from typing import TypedDict, Optional, List
 
 class AlertState(TypedDict, total=False):
     image_path: Optional[str]
+    location: Optional[str]
     mock_class: Optional[str]
     mock_confidence: Optional[float]
     incident_detected: bool

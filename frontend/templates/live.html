@@ -17,7 +17,7 @@
         </div>
         <div class="panel-body">
             <div class="media-frame">
-                <img id="liveFeedImg" src="" alt="Live RoadSentinel stream" class="hidden"/>
+                <img id="liveFeedImg" alt="Live RoadSentinel stream" style="display:none; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; z-index:2;"/>
                 <div id="streamPlaceholder" class="media-placeholder">
                     <div>
                         <i data-lucide="cctv" class="mx-auto mb-3 text-slate-600" style="width:34px;height:34px"></i>
@@ -33,8 +33,11 @@
         <div class="panel-header"><div class="panel-title"><i data-lucide="sliders-horizontal"></i>Stream Controls</div></div>
         <div class="panel-body">
             <label for="streamSource" class="mb-2 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Camera Source</label>
-            <input type="text" id="streamSource" value="0" placeholder="0 or rtsp://..." class="field font-mono"/>
-            <p class="mt-2 text-[10px] text-slate-500">Use 0 for the default camera or an RTSP URL.</p>
+            <input type="text" id="streamSource" value="1" placeholder="0 or rtsp://..." class="field font-mono"/>
+            <p class="mt-2 text-[10px] text-slate-500">Use 1 for webcam or an RTSP URL.</p>
+
+            <label for="streamLocation" class="mt-4 mb-2 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Location / Sector</label>
+            <input type="text" id="streamLocation" value="Ring Road - Sector 4" placeholder="e.g. Ring Road - Maadi Exit" class="field"/>
 
             <div class="mt-5 grid grid-cols-2 gap-2">
                 <button type="button" onclick="toggleStream(true)" class="btn btn-primary"><i data-lucide="play"></i>Start</button>
@@ -44,7 +47,7 @@
             <div class="mt-5 border-t border-slate-800 pt-4">
                 <p class="mb-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Dispatch Guardrails</p>
                 <div class="space-y-2.5 text-[11px] text-slate-400">
-                    <div class="flex justify-between"><span>Confidence</span><strong class="text-slate-200">&ge; 50%</strong></div>
+                    <div class="flex justify-between"><span>Confidence</span><strong class="text-slate-200">&ge; 65%</strong></div>
                     <div class="flex justify-between"><span>Cooldown</span><strong class="text-slate-200">60 sec</strong></div>
                     <div class="flex justify-between"><span>Duplicate alerting</span><strong class="text-slate-200">Blocked</strong></div>
                     </div>
@@ -60,7 +63,7 @@
 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
     <div class="panel p-4">
         <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Detection Engine</p>
-        <p class="mt-2 text-sm font-bold text-slate-100">YOLOv8n</p>
+        <p class="mt-2 text-sm font-bold text-slate-100">YOLOv8s</p>
         <p class="mt-1 text-[10px] text-slate-500">Live bounding-box inference</p>
     </div>
     <div class="panel p-4">
@@ -80,17 +83,19 @@ function toggleStream(start) {
     const img = document.getElementById('liveFeedImg');
     const placeholder = document.getElementById('streamPlaceholder');
     const badge = document.getElementById('liveBadge');
-    const source = encodeURIComponent(document.getElementById('streamSource').value.trim() || '0');
+    const source = encodeURIComponent(document.getElementById('streamSource').value.trim() || '1');
+    const location = encodeURIComponent(document.getElementById('streamLocation').value.trim() || 'Unspecified Sector');
     if (start) {
-        img.src = `/video-feed?source=${source}&t=${Date.now()}`;
-        img.classList.remove('hidden');
-        placeholder.classList.add('hidden');
+        placeholder.style.display = 'none';
+        img.style.display = 'block';
+        img.src = `/video-feed?source=${source}&location=${location}&t=${Date.now()}`;
         badge.textContent = 'Live';
         badge.className = 'badge badge-green';
     } else {
-        img.src = '';
-        img.classList.add('hidden');
-        placeholder.classList.remove('hidden');
+        fetch('/stop-feed', { method: 'POST' }).catch(() => {});
+        img.removeAttribute('src');
+        img.style.display = 'none';
+        placeholder.style.display = 'grid';
         badge.textContent = 'Offline';
         badge.className = 'badge badge-red';
     }
