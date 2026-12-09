@@ -205,7 +205,7 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
 
                 # قواعد مخصصة: الحريق يحتاج ثقة أعلى ومساحة أصغر، بينما الفيضان يغطي مساحة واسعة وثقته أقل
                 if cls_name == "fire":
-                    if conf < 0.52 or area_ratio > 0.45:
+                    if conf < 0.35 or area_ratio > 0.45:
                         continue
                 else:
                     print(f"[RAW] {cls_name}: {conf:.2f} (area={area_ratio:.2f})")
@@ -228,7 +228,10 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
                     if roi.size > 0:
                         hsv_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
                         mean_sat = float(hsv_roi[:, :, 1].mean())
-                        if mean_sat < 65.0:
+                        max_val = float(hsv_roi[:, :, 2].max())
+                        bright_ratio = float((hsv_roi[:, :, 2] > 210).mean())
+                        # النار الحقيقية فيها بيكسلات شديدة السطوع (قلب اللهب الأبيض) أو تشبع لوني دافئ
+                        if mean_sat < 60.0 and bright_ratio < 0.03:
                             continue
 
                 seen_in_frame.add(cls_name)
@@ -242,7 +245,7 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
 
                 if detection_streak[cls_name] >= 2:
                     print(f"🔥 Live Det: {cls_name} ({conf:.2f})")
-                    min_alert_conf = 0.52 if cls_name == "fire" else 0.22
+                    min_alert_conf = 0.38 if cls_name == "fire" else 0.22
                     if conf >= min_alert_conf and can_dispatch_alert(cls_name):
                         alert_img = f"uploaded_images/live_{int(time.time())}.jpg"
                         cv2.imwrite(alert_img, frame)
