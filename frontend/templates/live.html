@@ -112,4 +112,78 @@ fetch('/api/health').then(r => r.json()).then(health => {
 });
 </script>
 
+
+<!-- RS_ALARM_START -->
+<style>
+  #rs-edge-alarm {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 99999;
+    opacity: 0;
+    border: 10px solid #ef4444;
+    box-shadow: inset 0 0 90px 30px rgba(220, 38, 38, 0.9);
+  }
+  #rs-edge-alarm.rs-active {
+    animation: rsEdgePulse 0.7s ease-in-out 5;
+  }
+  #rs-edge-badge {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #b91c1c;
+    color: #fff;
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 0.05em;
+    padding: 10px 24px;
+    border-radius: 999px;
+    border: 2px solid #fecaca;
+    box-shadow: 0 8px 30px rgba(220, 38, 38, 0.8);
+  }
+  @keyframes rsEdgePulse {
+    0%, 100% { opacity: 0.15; }
+    50% { opacity: 1; }
+  }
+</style>
+
+<div id="rs-edge-alarm">
+  <div id="rs-edge-badge">🚨 HAZARD DETECTED — ALERT DISPATCHED</div>
+</div>
+
+<script>
+(function() {
+  let lastSeq = null;
+  let hideTimer = null;
+
+  window.triggerEdgeAlarm = function(label) {
+    const el = document.getElementById("rs-edge-alarm");
+    const badge = document.getElementById("rs-edge-badge");
+    if (!el) return;
+    if (badge && label) badge.textContent = "🚨 " + label;
+    el.classList.remove("rs-active");
+    void el.offsetWidth;
+    el.classList.add("rs-active");
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => el.classList.remove("rs-active"), 3000);
+  };
+
+  setInterval(async () => {
+    try {
+      const res = await fetch("/api/live-alert", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.seq === "number") {
+        if (lastSeq !== null && data.seq > lastSeq) {
+          window.triggerEdgeAlarm(data.label || "HAZARD DETECTED");
+        }
+        lastSeq = data.seq;
+      }
+    } catch (e) {}
+  }, 250);
+})();
+</script>
+<!-- RS_ALARM_END -->
+
 {% endblock %}

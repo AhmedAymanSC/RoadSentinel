@@ -1,3 +1,4 @@
+LIVE_VISUAL_ALARM = {"seq": 0, "label": ""}
 import uuid
 from datetime import datetime
 from backend.database import insert_incident, increment_scans
@@ -208,8 +209,7 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
                     if conf < 0.35 or area_ratio > 0.45:
                         continue
                 else:
-                    print(f"[RAW] {cls_name}: {conf:.2f} (area={area_ratio:.2f})")
-                    if conf < 0.18 or area_ratio > 0.92:
+                    if conf < 0.36 or area_ratio < 0.22 or area_ratio > 0.85:
                         continue
 
                 # تجاهل المربع إذا كان يحتوي على وجه بشري (منع الإنذارات الكاذبة على الأشخاص)
@@ -244,6 +244,9 @@ def generate_live_frames(source=0, location: str = "Unspecified Sector"):
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
 
                 if detection_streak[cls_name] >= 2:
+                    if detection_streak[cls_name] == 2:
+                        LIVE_VISUAL_ALARM["seq"] += 1
+                        LIVE_VISUAL_ALARM["label"] = f"{cls_name.upper()} DETECTED ({conf*100:.0f}%)"
                     print(f"🔥 Live Det: {cls_name} ({conf:.2f})")
                     min_alert_conf = 0.38 if cls_name == "fire" else 0.22
                     if conf >= min_alert_conf and can_dispatch_alert(cls_name):

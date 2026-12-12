@@ -359,6 +359,12 @@ async def analyze_video(file: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"error": "Video analysis could not be completed."})
 
 
+@app.get("/api/live-alert")
+def api_live_alert():
+    from ai.stream_processor import LIVE_VISUAL_ALARM
+    return LIVE_VISUAL_ALARM
+
+
 @app.get("/video-feed")
 def video_feed(source: str = "1", location: str = "Unspecified Sector"):
     return StreamingResponse(
